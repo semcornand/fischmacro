@@ -40,3 +40,10 @@ def test_settings_move_once():
     open(os.path.join(old, "Settings.ini"), "w").write("changed")
     assert not paths.migrate(old, new)  # never overwrites the kept ones
     assert "X=1" in open(os.path.join(new, "Settings.ini")).read()
+
+
+def test_key_file():
+    d = tempfile.mkdtemp()
+    assert updater.key_from_file(d) == ""
+    open(os.path.join(d, "update_key.txt"), "w").write("abc123\nignored\n")
+    assert updater.key_from_file(None, d) == "abc123"

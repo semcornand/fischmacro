@@ -38,6 +38,23 @@ def _req(url, token, accept):
     return r
 
 
+def key_from_file(*dirs):
+    """A key in update_key.txt (next to the .exe or in the settings folder), for friends who
+    shouldn't have to type one. Only the first line counts."""
+    for d in dirs:
+        if not d:
+            continue
+        p = os.path.join(d, "update_key.txt")
+        try:
+            with open(p, encoding="utf-8-sig") as f:
+                k = f.readline().strip()
+            if k:
+                return k
+        except OSError:
+            pass
+    return ""
+
+
 def check(token):
     """-> (version, exe_url, size, notes) when a newer version is in the repo, else None."""
     try:

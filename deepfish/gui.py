@@ -152,7 +152,7 @@ class App:
         self._start_hotkeys()
         self.root.after(400, self._shake_tip_once)
         if self.upd_auto.get() and getattr(sys, "frozen", False):
-            self.root.after(2500, self.check_update)
+            self.root.after(2500, self._update_tick)
         if self.cfg.warnings:
             self.status.log("Invalid settings were reset to defaults: " + ", ".join(self.cfg.warnings))
         self.status.log(CREDITS.replace("\n", "  ·  "))
@@ -366,14 +366,23 @@ class App:
         ini = IniFile(self.cfg.settings_file)
         ini.write("Update", "Token", self.upd_token.get().strip())
         ini.write("Update", "AutoCheck", "1" if self.upd_auto.get() else "0")
+        ini.write("Update", "AutoInstall", "1" if self.upd_inst.get() else "0")
         self.status.log("Update settings saved.")
+
+    def _update_key(self):
+        from . import updater
+        k = self.upd_token.get().strip()
+        if k:
+            return k
+        exe_dir = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else None
+        return updater.key_from_file(exe_dir, self.base)
 
     def check_update(self, manual=False):
         from . import updater
 
         def work():
             try:
-                info = updater.check(self.upd_token.get())
+                info = updater.check(self._update_key())
             except updater.UpdateError as e:
                 if manual:
                     self.status.log("Update check: %s" % e)
@@ -385,12 +394,29 @@ class App:
             self.q.put(("call", lambda: self._show_update(info)))
         threading.Thread(target=work, daemon=True).start()
 
+    def _update_tick(self):
+        if not self.upd_info:
+            self.check_update()
+        self.root.after(30 * 60 * 1000, self._update_tick)
+
     def _show_update(self, info):
         self.upd_info = info
         self.upd_lbl.configure(text="Update available: %s (you have %s)" % (info[0], __version__.split("-py")[0]))
         self.upd_bar.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
-        self.status.log("Update %s is available - press Update at the top.%s"
+        self.status.log("Update %s is available.%s"
                         % (info[0], (" What's new: " + info[3]) if info[3] else ""))
+        if self.upd_inst.get() and getattr(sys, "frozen", False):
+            self._auto_install_wait()
+
+    def _auto_install_wait(self):
+        """Install by itself, but never in the middle of fishing or an auto appraisal."""
+        busy = (self.engine and self.engine.running) or (getattr(self, "appraiser", None) and self.appraiser.running)
+        if busy:
+            self.upd_lbl.configure(text="Update %s will install when you stop the macro" % self.upd_info[0])
+            self.root.after(5000, self._auto_install_wait)
+            return
+        self.upd_lbl.configure(text="Installing update %s..." % self.upd_info[0])
+        self.do_update()
 
     def do_update(self):
         from . import updater
@@ -412,7 +438,7 @@ class App:
 
         def work():
             try:
-                updater.download(url, self.upd_token.get(), dest, prog)
+                updater.download(url, self._update_key(), dest, prog)
                 updater.apply_and_restart(dest)
             except updater.UpdateError as e:
                 self.status.log("Update failed: %s" % e)
@@ -620,12 +646,18 @@ class App:
         self.upd_token = tk.StringVar(value="" if tok in ("x", "ERROR") else tok)
         auto = _ini.read("Update", "AutoCheck", "1")
         self.upd_auto = tk.BooleanVar(value=auto != "0")
+        inst = _ini.read("Update", "AutoInstall", "1")
+        self.upd_inst = tk.BooleanVar(value=inst != "0")
         ttk.Label(f, text="GitHub key").grid(row=n + 1, column=0, sticky="w", pady=4)
         ttk.Entry(f, textvariable=self.upd_token, width=40, show="•").grid(row=n + 1, column=1, sticky="w")
-        ttk.Label(f, text="needed because the repo is private", style="Hint.TLabel").grid(
+        ttk.Label(f, text="or put it in update_key.txt next to the exe", style="Hint.TLabel").grid(
             row=n + 1, column=2, sticky="w", padx=8)
         ttk.Label(f, text="Check at start").grid(row=n + 2, column=0, sticky="w", pady=4)
-        ttk.Checkbutton(f, variable=self.upd_auto).grid(row=n + 2, column=1, sticky="w")
+        ac = ttk.Frame(f)
+        ac.grid(row=n + 2, column=1, columnspan=2, sticky="w")
+        ttk.Checkbutton(ac, variable=self.upd_auto).pack(side="left")
+        ttk.Checkbutton(ac, text="Install updates by itself (restarts when not fishing)",
+                        variable=self.upd_inst).pack(side="left", padx=(16, 0))
         ub = ttk.Frame(f)
         ub.grid(row=n + 3, column=0, columnspan=3, sticky="w", pady=(6, 0))
         ttk.Button(ub, text="Save key", command=self.save_update_settings).pack(side="left")
