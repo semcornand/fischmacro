@@ -9,14 +9,7 @@ repository private and don't hand out the .exe. Get DeepFish itself from Yato.
 ## Use
 Settings, profiles and recordings
 are kept in `%APPDATA%\semmacros`, so a new version starts with them. F1 starts/stops.
-Get `release/semmacros.exe` from this repo and run it. The app shows **Update** at the top when a newer one is pushed. Because this repo is private,
-that needs a GitHub key (fine-grained token, only this repo, Contents: Read-only), entered once
-in Settings > Updates.
-
-## For friends (Yato said OK, friends only)
-Either add them as collaborators (they make their own read-only key), or send them privately
-`semmacros.exe` plus a file `update_key.txt` with a read-only key on its first line, to put next to
-the exe. Never commit `update_key.txt` (it's in .gitignore). Updates then install by themselves.
+Get `release/semmacros.exe` from this repo and run it. The app shows **Update** at the top when a newer one is pushed. Updates install by themselves (no key needed).
 
 ## Make a new version
 1. Bump `__version__` in `deepfish/__init__.py` and the numbers in `build/version.txt`.

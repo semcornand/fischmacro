@@ -1,8 +1,7 @@
 """Update check and one-click update from the GitHub repository.
 
-The newest build lives in the repo itself: release/latest.json ({"version": "1.5.1", "notes": ...})
-and release/semmacros.exe. The repo is private, so reading it needs a GitHub key (a fine-grained
-personal access token with read access to this one repository's contents), typed once in Settings.
+The newest build lives in the (public) repo itself: release/latest.json
+({"version": "1.5.4", "notes": ...}) and release/semmacros.exe. No key needed.
 """
 import json
 import os
@@ -29,42 +28,21 @@ def vtuple(s):
     return tuple(int(n) for n in re.findall(r"\d+", str(s).split("-py")[0])[:4]) or (0,)
 
 
-def _req(url, token, accept):
-    r = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "semmacros-updater",
-                                             "X-GitHub-Api-Version": "2022-11-28"})
-    if token:
-        # not sent on to the download server GitHub redirects to (it refuses requests that carry it)
-        r.add_unredirected_header("Authorization", "Bearer " + token.strip())
-    return r
+def _req(url, accept):
+    return urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "semmacros-updater",
+                                                "X-GitHub-Api-Version": "2022-11-28"})
 
 
-def key_from_file(*dirs):
-    """A key in update_key.txt (next to the .exe or in the settings folder), for friends who
-    shouldn't have to type one. Only the first line counts."""
-    for d in dirs:
-        if not d:
-            continue
-        p = os.path.join(d, "update_key.txt")
-        try:
-            with open(p, encoding="utf-8-sig") as f:
-                k = f.readline().strip()
-            if k:
-                return k
-        except OSError:
-            pass
-    return ""
-
-
-def check(token):
+def check():
     """-> (version, exe_url, size, notes) when a newer version is in the repo, else None."""
     try:
-        with urllib.request.urlopen(_req(CONTENTS % "latest.json", token, RAW), timeout=10) as f:
+        with urllib.request.urlopen(_req(CONTENTS % "latest.json", RAW), timeout=10) as f:
             info = json.loads(f.read().decode("utf-8-sig"))
     except urllib.error.HTTPError as e:
-        if e.code in (401, 403):
-            raise UpdateError("GitHub refused the key (check it in Settings > Updates).")
+        if e.code == 403:
+            raise UpdateError("GitHub is limiting checks right now; it tries again later.")
         if e.code == 404:
-            raise UpdateError("Nothing found. The repo is private: put your GitHub key in Settings > Updates.")
+            raise UpdateError("No update info found on GitHub.")
         raise UpdateError("GitHub answered %s." % e.code)
     except (OSError, ValueError) as e:
         raise UpdateError("Couldn't reach GitHub (%s)." % getattr(e, "reason", e))
@@ -74,8 +52,8 @@ def check(token):
     return "v" + ver.lstrip("v"), CONTENTS % ASSET, int(info.get("size", 0)), str(info.get("notes", ""))
 
 
-def download(asset_url, token, dest, progress=None):
-    req = _req(asset_url, token, RAW)
+def download(asset_url, dest, progress=None):
+    req = _req(asset_url, RAW)
     try:
         with urllib.request.urlopen(req, timeout=30) as f, open(dest, "wb") as out:
             total = int(f.headers.get("Content-Length") or 0)

@@ -364,25 +364,16 @@ class App:
 
     def save_update_settings(self):
         ini = IniFile(self.cfg.settings_file)
-        ini.write("Update", "Token", self.upd_token.get().strip())
         ini.write("Update", "AutoCheck", "1" if self.upd_auto.get() else "0")
         ini.write("Update", "AutoInstall", "1" if self.upd_inst.get() else "0")
         self.status.log("Update settings saved.")
-
-    def _update_key(self):
-        from . import updater
-        k = self.upd_token.get().strip()
-        if k:
-            return k
-        exe_dir = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else None
-        return updater.key_from_file(exe_dir, self.base)
 
     def check_update(self, manual=False):
         from . import updater
 
         def work():
             try:
-                info = updater.check(self._update_key())
+                info = updater.check()
             except updater.UpdateError as e:
                 if manual:
                     self.status.log("Update check: %s" % e)
@@ -438,7 +429,7 @@ class App:
 
         def work():
             try:
-                updater.download(url, self._update_key(), dest, prog)
+                updater.download(url, dest, prog)
                 updater.apply_and_restart(dest)
             except updater.UpdateError as e:
                 self.status.log("Update failed: %s" % e)
@@ -642,16 +633,10 @@ class App:
         n = len(rows) + 2
         ttk.Label(f, text="Updates", style="Head.TLabel").grid(row=n, column=0, sticky="w", pady=(16, 2))
         _ini = IniFile(self.cfg.settings_file)
-        tok = _ini.read("Update", "Token", "x")
-        self.upd_token = tk.StringVar(value="" if tok in ("x", "ERROR") else tok)
         auto = _ini.read("Update", "AutoCheck", "1")
         self.upd_auto = tk.BooleanVar(value=auto != "0")
         inst = _ini.read("Update", "AutoInstall", "1")
         self.upd_inst = tk.BooleanVar(value=inst != "0")
-        ttk.Label(f, text="GitHub key").grid(row=n + 1, column=0, sticky="w", pady=4)
-        ttk.Entry(f, textvariable=self.upd_token, width=40, show="•").grid(row=n + 1, column=1, sticky="w")
-        ttk.Label(f, text="or put it in update_key.txt next to the exe", style="Hint.TLabel").grid(
-            row=n + 1, column=2, sticky="w", padx=8)
         ttk.Label(f, text="Check at start").grid(row=n + 2, column=0, sticky="w", pady=4)
         ac = ttk.Frame(f)
         ac.grid(row=n + 2, column=1, columnspan=2, sticky="w")
@@ -660,13 +645,12 @@ class App:
                         variable=self.upd_inst).pack(side="left", padx=(16, 0))
         ub = ttk.Frame(f)
         ub.grid(row=n + 3, column=0, columnspan=3, sticky="w", pady=(6, 0))
-        ttk.Button(ub, text="Save key", command=self.save_update_settings).pack(side="left")
+        ttk.Button(ub, text="Save", command=self.save_update_settings).pack(side="left")
         ttk.Button(ub, text="Check for update now", command=lambda: self.check_update(manual=True)).pack(
             side="left", padx=6)
         ttk.Label(f, style="Hint.TLabel", justify="left", wraplength=640, text=(
-            "Your settings are kept in %s, so a new version starts with them. Make the key on GitHub: "
-            "Settings > Developer settings > Fine-grained tokens > Generate, Repository access: only "
-            "fischmacro, Permissions: Contents = Read-only." % self.base)
+            "Updates come from github.com/semcornand/fischmacro. Your settings are kept in %s, "
+            "so a new version starts with them." % self.base)
         ).grid(row=n + 4, column=0, columnspan=3, sticky="w", pady=(8, 0))
 
     # Tk key names -> the names the hotkey hook understands

@@ -17,17 +17,13 @@ def test_version_compare():
 
 def test_check_finds_newer_release(monkeypatch):
     rel = {"version": "99.0.0", "notes": "new stuff", "size": 5}
-    seen = {}
-
     def fake(req, timeout=0):
-        seen["auth"] = req.unredirected_hdrs.get("Authorization")
         return io.BytesIO(json.dumps(rel).encode())
     monkeypatch.setattr(updater.urllib.request, "urlopen", fake)
-    info = updater.check("tok123")
+    info = updater.check()
     assert info[0] == "v99.0.0" and "release/semmacros.exe" in info[1]
-    assert seen["auth"] == "Bearer tok123"
     rel["version"] = "0.1"
-    assert updater.check("tok123") is None
+    assert updater.check() is None
 
 
 def test_settings_move_once():
@@ -40,10 +36,3 @@ def test_settings_move_once():
     open(os.path.join(old, "Settings.ini"), "w").write("changed")
     assert not paths.migrate(old, new)  # never overwrites the kept ones
     assert "X=1" in open(os.path.join(new, "Settings.ini")).read()
-
-
-def test_key_file():
-    d = tempfile.mkdtemp()
-    assert updater.key_from_file(d) == ""
-    open(os.path.join(d, "update_key.txt"), "w").write("abc123\nignored\n")
-    assert updater.key_from_file(None, d) == "abc123"
