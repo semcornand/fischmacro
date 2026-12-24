@@ -1083,6 +1083,8 @@ class App:
             except ValueError:
                 self.status.log('Unknown hotkey "%s" ignored.' % name)
         self.hotkeys.map = new_map
+        self.status.log("Running %s %s. (Update test: if you see this after 1.5.4, updating worked!)"
+                        % (APP, __version__.split("-py")[0]))
         self.status.log('Hotkeys: %s start/stop, %s reload, %s exit, F9 pick colour, F4 Auto Appraisal, '
                         'F6 set appraisal click spot.'
                         % (self.app["StartStop"].get(), self.app["Reload"].get(), self.app["Exit"].get()))
