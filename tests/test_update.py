@@ -16,8 +16,7 @@ def test_version_compare():
 
 
 def test_check_finds_newer_release(monkeypatch):
-    rel = {"tag_name": "v99.0.0", "body": "new stuff",
-           "assets": [{"name": "semmacros.exe", "url": "https://api.github.com/x/assets/1", "size": 5}]}
+    rel = {"version": "99.0.0", "notes": "new stuff", "size": 5}
     seen = {}
 
     def fake(req, timeout=0):
@@ -25,9 +24,9 @@ def test_check_finds_newer_release(monkeypatch):
         return io.BytesIO(json.dumps(rel).encode())
     monkeypatch.setattr(updater.urllib.request, "urlopen", fake)
     info = updater.check("tok123")
-    assert info[0] == "v99.0.0" and info[1].endswith("/1")
+    assert info[0] == "v99.0.0" and "release/semmacros.exe" in info[1]
     assert seen["auth"] == "Bearer tok123"
-    rel["tag_name"] = "v0.1"
+    rel["version"] = "0.1"
     assert updater.check("tok123") is None
 
 

@@ -389,7 +389,8 @@ class App:
         self.upd_info = info
         self.upd_lbl.configure(text="Update available: %s (you have %s)" % (info[0], __version__.split("-py")[0]))
         self.upd_bar.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
-        self.status.log("Update %s is available - press Update at the top." % info[0])
+        self.status.log("Update %s is available - press Update at the top.%s"
+                        % (info[0], (" What's new: " + info[3]) if info[3] else ""))
 
     def do_update(self):
         from . import updater

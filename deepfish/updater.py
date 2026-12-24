@@ -1,8 +1,8 @@
-"""Update check and one-click update from the GitHub repository's Releases.
+"""Update check and one-click update from the GitHub repository.
 
-A release is tagged with the version (e.g. v1.5.0) and has semmacros.exe attached. The repo is
-private, so reading it needs a GitHub key (a fine-grained personal access token with read access
-to this one repository's contents), typed once in Settings.
+The newest build lives in the repo itself: release/latest.json ({"version": "1.5.1", "notes": ...})
+and release/semmacros.exe. The repo is private, so reading it needs a GitHub key (a fine-grained
+personal access token with read access to this one repository's contents), typed once in Settings.
 """
 import json
 import os
@@ -16,8 +16,9 @@ import urllib.request
 from . import __version__
 
 REPO = "semcornand/fischmacro"
-API = "https://api.github.com/repos/%s/releases/latest" % REPO
+CONTENTS = "https://api.github.com/repos/%s/contents/release/%%s?ref=main" % REPO
 ASSET = "semmacros.exe"
+RAW = "application/vnd.github.raw"
 
 
 class UpdateError(RuntimeError):
@@ -38,29 +39,26 @@ def _req(url, token, accept):
 
 
 def check(token):
-    """-> (tag, asset_url, size, notes) when a newer release exists, else None."""
+    """-> (version, exe_url, size, notes) when a newer version is in the repo, else None."""
     try:
-        with urllib.request.urlopen(_req(API, token, "application/vnd.github+json"), timeout=10) as f:
-            rel = json.loads(f.read().decode("utf-8"))
+        with urllib.request.urlopen(_req(CONTENTS % "latest.json", token, RAW), timeout=10) as f:
+            info = json.loads(f.read().decode("utf-8-sig"))
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
             raise UpdateError("GitHub refused the key (check it in Settings > Updates).")
         if e.code == 404:
-            raise UpdateError("No release found. (A private repo needs your GitHub key in Settings > Updates.)")
+            raise UpdateError("Nothing found. The repo is private: put your GitHub key in Settings > Updates.")
         raise UpdateError("GitHub answered %s." % e.code)
-    except OSError as e:
+    except (OSError, ValueError) as e:
         raise UpdateError("Couldn't reach GitHub (%s)." % getattr(e, "reason", e))
-    tag = rel.get("tag_name", "")
-    if vtuple(tag) <= vtuple(__version__):
+    ver = str(info.get("version", ""))
+    if vtuple(ver) <= vtuple(__version__):
         return None
-    for a in rel.get("assets", []):
-        if a.get("name", "").lower() == ASSET:
-            return tag, a["url"], a.get("size", 0), (rel.get("body") or "").strip()
-    raise UpdateError("Release %s has no %s attached." % (tag, ASSET))
+    return "v" + ver.lstrip("v"), CONTENTS % ASSET, int(info.get("size", 0)), str(info.get("notes", ""))
 
 
 def download(asset_url, token, dest, progress=None):
-    req = _req(asset_url, token, "application/octet-stream")
+    req = _req(asset_url, token, RAW)
     try:
         with urllib.request.urlopen(req, timeout=30) as f, open(dest, "wb") as out:
             total = int(f.headers.get("Content-Length") or 0)
