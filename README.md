@@ -16,7 +16,9 @@ Get `release/semmacros.exe` from this repo and run it. The app shows **Update** 
 autohotkey.com, then double-click the file). No exe, so antivirus has nothing to flag. It shares
 its settings with the exe version (`%APPDATA%\semmacros`) and updates itself from
 `release/semmacros.ahk` / `release/latest_ahk.json`. So far it covers casting, shaking and the
-minigame for normal rods with Precision control; the special rods and extras are still exe-only.
+minigame with Precision control, the rod picker (all rods and their colours) and the special
+rods Castbound, Milk Rod, MiguRod, Remembrance, Verdant Oath, Duskwire and Dreambreaker. Still
+exe-only: Tryhard, Pinions Aria, Halibut, Darkheart, Requiem, Bellona, Auto Appraisal.
 
 ## Make a new version
 1. Bump `__version__` in `deepfish/__init__.py` and the numbers in `build/version.txt`.
