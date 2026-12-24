@@ -150,7 +150,7 @@ class App:
         self._show_rod_desc()
         self._load_app_settings()
         self._start_hotkeys()
-        self.root.after(200, self._unlock_once)  # then the screen-shake notice
+        self.root.after(400, self._shake_tip_once)
         if self.upd_auto.get() and getattr(sys, "frozen", False):
             self.root.after(2500, self._update_tick)
         if self.cfg.warnings:
@@ -194,24 +194,6 @@ class App:
         st.configure("Task.TLabel", font=("Segoe UI", 10, "bold"), foreground=acc)
         self.root.option_add("*TCombobox*Listbox.background", "#2b3038")
         self.root.option_add("*TCombobox*Listbox.foreground", fg)
-
-    def _unlock_once(self):
-        """Start-up code ("sem"). Asked once; remembered in the settings folder after that.
-        (Only a lock for show: the code is in the program.)"""
-        ini = IniFile(self.cfg.settings_file)
-        if ini.read("General", "Unlocked", "0") == "1":
-            return self._shake_tip_once()
-        from tkinter import simpledialog
-        for _ in range(5):
-            code = simpledialog.askstring(APP, "Enter the code to use %s:" % APP, parent=self.root, show="•")
-            if code is None:
-                break
-            if code.strip().lower() == "sem":
-                ini.write("General", "Unlocked", "1")
-                return self._shake_tip_once()
-            messagebox.showerror(APP, "Wrong code.", parent=self.root)
-        self.root.destroy()
-        os._exit(0)
 
     def _shake_tip_once(self):
         """Show the 'turn off screen shake' notice the first time this version starts."""
