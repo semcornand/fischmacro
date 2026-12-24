@@ -11,6 +11,13 @@ Settings, profiles and recordings
 are kept in `%APPDATA%\semmacros`, so a new version starts with them. F1 starts/stops.
 Get `release/semmacros.exe` from this repo and run it. The app shows **Update** at the top when a newer one is pushed. Updates install by themselves (no key needed).
 
+## AutoHotkey edition
+`release/semmacros.ahk` is the same macro written for **AutoHotkey v2** (install it from
+autohotkey.com, then double-click the file). No exe, so antivirus has nothing to flag. It shares
+its settings with the exe version (`%APPDATA%\semmacros`) and updates itself from
+`release/semmacros.ahk` / `release/latest_ahk.json`. So far it covers casting, shaking and the
+minigame for normal rods with Precision control; the special rods and extras are still exe-only.
+
 ## Make a new version
 1. Bump `__version__` in `deepfish/__init__.py` and the numbers in `build/version.txt`.
 2. Build the exe on Windows (Python 3.12):
