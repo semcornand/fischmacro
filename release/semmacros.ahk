@@ -22,7 +22,7 @@ ProcessSetPriority "High"
 DllCall("SetThreadDpiAwarenessContext", "Ptr", -4, "Ptr")  ; per-monitor DPI aware: real pixels
 
 global APP := "semmacro's"
-global VERSION := "1.1.0"          ; AHK edition version (the Python one counts separately)
+global VERSION := "1.2.0"          ; AHK edition version (the Python one counts separately)
 global TARGET := "ahk_exe RobloxPlayerBeta.exe"   ; --target "<window>" to point it elsewhere (testing)
 for i, a in A_Args
     if (a = "--target" && i < A_Args.Length)
@@ -61,6 +61,7 @@ global FIELDS := [
     ["Minigame", "BarColorTolerance", "3", "Bar colour tolerance", "num"],
     ["Minigame", "MinClickMs", "17", "Shortest click (ms)", "num"],
     ["Minigame", "RemembranceMode", "Living", "Remembrance mode (Living/Departed)", "text"],
+    ["Minigame", "HalibutGoForMark", "true", "Halibut: go for the ! mark", "bool"],
     ["Minigame", "SpecialRod", "None", "", "hidden"],
     ["Minigame", "RodName", "Flimsy Rod", "", "hidden"],
     ["Tuning", "Kp", "0.5", "Kp", "num"],
@@ -184,6 +185,8 @@ global GEO := {L: 0, W: 0, T: 0, H: 0}
 Geometry() {
     global GEO
     left := RW / 3.3160, right := RW / 1.4317
+    if (CFG["SpecialRod"] = "Tryhard Rod")   ; its track is much wider (14-88 % of the width)
+        left := RW * 0.06, right := RW * 0.94
     GEO.T := Round(RH / 1.1871), GEO.H := Max(6, Round(RH / 1.1512) - Round(RH / 1.1871))
     GEO.L := Round(left), GEO.W := Round(right - left)
 }
@@ -242,7 +245,8 @@ global ROD_STANDARD := Map("FishColor", "0x434B5B", "BarLeftColor", "0xF1F1F1", 
 ;---------------------------------------------------------------------------------------- special rods
 ; Rods with their own minigame look. Each returns {bar, bl, bw, fish} like Read(), all in strip x.
 global AHK_SPECIAL := Map("Castbound", 1, "Milk Rod", 1, "MiguRod", 1, "Remembrance", 1, "Verdant Oath", 1
-    , "Duskwire", 1, "Dreambreaker", 1)
+    , "Duskwire", 1, "Dreambreaker", 1, "Halibut Harpoon", 1, "Pinions Aria", 1, "Darkheart", 1, "Requiem", 1
+    , "Tryhard Rod", 1, "Bellona's Waraxe", 1)
 
 ReadAny() {
     rod := CFG["SpecialRod"]
@@ -253,6 +257,14 @@ ReadAny() {
         case "Remembrance": return ReadRemembrance()
         case "Verdant Oath": return ReadVerdant()
         case "Duskwire": return ReadDuskwire()
+        case "Halibut Harpoon": return ReadHalibut()
+        case "Pinions Aria": return ReadPinion()
+        case "Darkheart": return ReadDarkheart()
+        case "Requiem": return ReadRequiem()
+        case "Tryhard Rod": return ReadTryhard()
+        case "Bellona's Waraxe":
+            b := BellonaScan()
+            return {bar: b.state = 2, bl: 0, bw: 0, fish: b.state = 2 ? 0 : -1}
     }
     return Read()
 }
@@ -621,6 +633,631 @@ ReadDuskwire() {
     return {bar: true, bl: best, bw: Min(bw, W - best), fish: fish}
 }
 
+;------------------------------------------------------------------------------- more special rods
+; These need rows above and below the track. GrabRows(up, down) grabs them; PxR(x, yr) reads a
+; pixel with yr counted from the track's top (negative = above it).
+global GUP := 0
+GrabRows(up, down) {
+    global GUP
+    up := Min(up, GEO.T + RY)
+    GUP := up
+    Strip.Grab(RX + GEO.L, RY + GEO.T - up, GEO.W, up + GEO.H + down)
+}
+PxR(x, yr) => Strip.Px(x, yr + GUP)
+LumR(x, yr) {
+    c := PxR(x, yr)
+    return (((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)) / 3
+}
+; median of three numbers
+Med3(a, b, c) => Max(Min(a, b), Min(Max(a, b), c))
+; median colour of a column over 3 track rows -> [r, g, b]
+MedCol(x) {
+    H := GEO.H
+    RGB(PxR(x, H // 4), &r1, &g1, &b1), RGB(PxR(x, H // 2), &r2, &g2, &b2), RGB(PxR(x, (H * 3) // 4), &r3, &g3, &b3)
+    return [Med3(r1, r2, r3), Med3(g1, g2, g3), Med3(b1, b2, b3)]
+}
+
+; --- Halibut Harpoon (DeepFish's HalibutBarScan + HalibutFindCircle): purple bar on a dark-blue
+; track, the fish is the narrow dark harpoon line; the blue "!" circle above shows where to go.
+ReadHalibut() {
+    up := Max(18, Round(RH * 0.08))
+    GrabRows(up, 4)
+    H := GEO.H, W := GEO.W
+    rows := [Floor(H * 0.28), Floor(H * 0.38), Floor(H * 0.78), Floor(H * 0.88)]
+    bar := [], dark := [], trk := 0
+    loop W {
+        x := A_Index - 1, nb := 0, nd := 0
+        for y in rows {
+            RGB(PxR(x, y), &r, &g, &b)
+            nb += (Abs(r - 0x53) <= 12 && Abs(g - 0x48) <= 12 && Abs(b - 0xA0) <= 14)
+            trk += (Abs(r - 0x2A) <= 12 && Abs(g - 0x26) <= 12 && Abs(b - 0x75) <= 14)
+            mx := Max(r, g, b), mn := Min(r, g, b)
+            nd += (mx < 60 && mx - mn <= 10)
+        }
+        bar.Push(nb >= 2), dark.Push(nd)
+    }
+    if (trk < W * 0.6)
+        return {bar: false, bl: -1, bw: 0, fish: -1}
+    run := LongestRun(bar, Max(12, Round(W * 0.03)))
+    if !run
+        return {bar: false, bl: -1, bw: 0, fish: -1}
+    bl := run[1], bw := run[2] - run[1] + 1
+    ok := (bw >= W * 0.08 && bw <= W * 0.85)
+    dmask := []
+    for d in dark
+        dmask.Push(d >= 2)
+    fish := -1, bestH := 0, maxFw := Max(12, Round(W * 0.02))
+    for rr in Runs(dmask, 1) {
+        hsum := 0
+        x := rr[1]
+        while x <= rr[2]
+            hsum += dark[x + 1], x++
+        if (rr[2] - rr[1] + 1 <= maxFw && hsum > bestH)
+            bestH := hsum, fish := (rr[1] + rr[2]) / 2
+    }
+    ; go for the "!" mark, but never so far that the fish leaves the bar
+    if (ok && fish >= 0 && Flag("HalibutGoForMark")) {
+        cx := HalibutCircle(up)
+        if cx >= 0
+            fish := Min(fish + 0.42 * bw, Max(fish - 0.42 * bw, cx))
+    }
+    return {bar: ok, bl: bl, bw: bw, fish: fish}
+}
+global HaliCircleAt := 0, HaliCircleX := -1
+HalibutCircle(up) {
+    global HaliCircleAt, HaliCircleX
+    if (A_TickCount - HaliCircleAt < 150)   ; the mark moves slowly: look 6-7 times a second
+        return HaliCircleX
+    HaliCircleAt := A_TickCount
+    W := GEO.W, D := RH * 0.040
+    nh := Min(up, Round(RH * 0.075))
+    cols := [], top := -nh, stp := 3
+    xi := 0
+    while xi * stp < W {
+        x := xi * stp, any := 0
+        y := top
+        while y < 0 {
+            RGB(PxR(x, y), &r, &g, &b)
+            if (b >= 90 && b - r >= 45 && b - g >= 45 && r <= 90 && g <= 90) {
+                any := 1
+                break
+            }
+            y += 3
+        }
+        cols.Push(any)
+        xi++
+    }
+    HaliCircleX := -1
+    for rr in Runs(cols, Max(1, Round(D * 0.3 / stp))) {
+        w2 := (rr[2] - rr[1] + 1) * stp
+        if (w2 >= D * 0.35 && w2 <= D * 1.5) {
+            HaliCircleX := (rr[1] + rr[2]) / 2 * stp
+            break
+        }
+    }
+    return HaliCircleX
+}
+
+; --- Pinion's Aria: the fish line is cyan just above the bar and magenta just below it; the bar
+; differs in blue from the pale track and always has a light-cyan rim under it.
+ReadPinion() {
+    up := Max(18, Round(RH * 0.024)), dn := Round(RH * 0.046)
+    GrabRows(up, dn)
+    H := GEO.H, W := GEO.W, stp := 2, n := W // stp
+    y0 := -Round(RH * 0.020), y1 := Round(RH * 0.005), z0 := Round(RH * 0.020), z1 := Round(RH * 0.045)
+    cy := [], mg := []
+    loop n {
+        x := (A_Index - 1) * stp, nc := 0, nm := 0
+        y := y0
+        while y < y1 {
+            RGB(PxR(x, y), &r, &g, &b)
+            nc += (g - r >= 80 && b >= 200)
+            y += 2
+        }
+        y := z0
+        while y < z1 {
+            RGB(PxR(x, y), &r, &g, &b)
+            nm += (r - g >= 55 && b >= 220 && r >= 160)
+            y += 2
+        }
+        cy.Push(nc), mg.Push(nm)
+    }
+    both := [], anyB := false
+    for i, c in cy {
+        v := (c >= 1 && mg[i] >= 1)
+        both.Push(v), anyB := anyB || v
+    }
+    if !anyB {
+        both := []
+        for i, c in cy
+            both.Push(c >= 2 || mg[i] >= 2)
+    }
+    fishes := []
+    for rr in Runs(both, 1)
+        if ((rr[2] - rr[1] + 1) * stp <= Max(4, RW * 0.012) + stp)
+            fishes.Push((rr[1] + rr[2]) / 2 * stp)
+    ; the bar
+    blues := [], light := 0
+    loop n {
+        m := MedCol((A_Index - 1) * stp)
+        blues.Push(m[3]), light += ((m[1] + m[2] + m[3]) / 3 >= 130)
+    }
+    if (light < n * 0.6)
+        return {bar: false, bl: -1, bw: 0, fish: fishes.Length ? fishes[1] : -1}
+    medB := SortedMid(blues.Clone())
+    rim1 := H - 1 + Max(1, Round(RH * 0.002)), rim2 := H - 1 + Max(4, Round(RH * 0.016))
+    mask := []
+    loop n {
+        x := (A_Index - 1) * stp, rim := false
+        y := rim1
+        while y <= rim2 {
+            RGB(PxR(x, y), &r, &g, &b)
+            if (g >= 215 && b >= 225 && g - r >= 35) {
+                rim := true
+                break
+            }
+            y += 2
+        }
+        mask.Push(rim || Abs(blues[A_Index] - medB) >= 22)
+    }
+    for f in fishes {
+        xi := Max(0, Round((f - 5) / stp))
+        while xi <= Min(n - 1, Round((f + 5) / stp))
+            mask[xi + 1] := false, xi++
+    }
+    run := LongestRun(mask, 12 // stp)
+    bl := run ? run[1] * stp : -1, bw := run ? (run[2] - run[1] + 1) * stp : 0
+    bar := run && (bw >= RW * 0.04)
+    fish := -1
+    if fishes.Length {
+        fish := fishes[1]
+        if bar
+            for f in fishes
+                if Abs(f - (bl + bw / 2)) < Abs(fish - (bl + bw / 2))
+                    fish := f
+    }
+    return {bar: bar, bl: bl, bw: bw, fish: fish}
+}
+SortedMid(arr) {
+    s := ""
+    for v in arr
+        s .= Format("{:03}", Round(v)) "`n"
+    s := Sort(RTrim(s, "`n"))
+    parts := StrSplit(s, "`n")
+    return parts[(parts.Length + 1) // 2] + 0
+}
+
+; --- Darkheart: grey track, darker bar with light arrows; the fish is a dark capsule with two
+; light outline lines, read from the rows just above and below the track (the arrows don't reach).
+global LastLineFish := -1
+ReadDarkheart() {
+    global LastLineFish
+    GrabRows(18, 20)
+    H := GEO.H, W := GEO.W
+    fw := Max(4.0, RW * 7 / 1041)
+    ; rows above the track's frame (only the fish capsule reaches there), then below it
+    pickA := DhBand(-15, -11, fw), pickB := DhBand(H + 13, H + 17, fw)
+    fish := PickBoth(pickA, pickB, 4)
+    ; the bar: the darker stretch of the track (arrows bridged)
+    lums := [], srt := []
+    loop W {
+        m := MedCol(A_Index - 1)
+        l := (m[1] + m[2] + m[3]) / 3
+        lums.Push(l)
+    }
+    trackL := SortedMid(lums)
+    dk := []
+    for i, l in lums
+        dk.Push(l <= trackL * 0.62 || (fish >= 0 && Abs(i - 1 - fish) <= fw))
+    run := LongestRun(dk, Max(6, Round(W * 0.012)))
+    bw := run ? run[2] - run[1] + 1 : 0
+    bar := (bw >= W * 0.06 && bw <= W * 0.6)
+    if fish >= 0
+        LastLineFish := fish
+    return {bar: bar, bl: run ? run[1] : -1, bw: bw, fish: fish}
+}
+DhBand(ya, yb, fw) {
+    W := GEO.W, lum := []
+    loop W {
+        x := A_Index - 1, a := LumR(x, ya), b := LumR(x, (ya + yb) // 2), c := LumR(x, yb)
+        lum.Push(Med3(a, b, c))
+    }
+    k := 3, peaks := []
+    x := k
+    while x < W - k {
+        l := lum[x + 1]
+        peaks.Push(l >= 45 && Max(l - lum[x - k + 1], l - lum[x + k + 1]) >= 25)
+        x++
+    }
+    cols := []
+    for rr in Runs(peaks, 1)
+        cols.Push((rr[1] + rr[2]) / 2 + k)
+    pairs := []
+    loop cols.Length - 1 {
+        i := A_Index
+        j := i + 1
+        while j <= Min(cols.Length, i + 2) {
+            a := cols[i], b := cols[j]
+            if (b - a >= 0.5 * fw && b - a <= 2.2 * fw) {
+                inner := lum[Round((a + b) / 2) + 1]
+                if (inner <= 35)
+                    pairs.Push((a + b) / 2)
+            }
+            j++
+        }
+    }
+    return pairs
+}
+PickBoth(above, below, tol) {
+    both := []
+    for a in above
+        for b in below
+            if Abs(a - b) <= tol {
+                both.Push(a)
+                break
+            }
+    pick := both.Length ? both : (above.Length = 1 ? above : (below.Length = 1 ? below : []))
+    if !pick.Length
+        return -1
+    best := pick[1]
+    if LastLineFish >= 0
+        for p in pick
+            if Abs(p - LastLineFish) < Abs(best - LastLineFish)
+                best := p
+    return best
+}
+
+; --- Requiem: teal bar with black arrows on a black track; the fish line (dark teal) sticks out of
+; the track above and below, where the arrows don't.
+ReadRequiem() {
+    global LastLineFish
+    GrabRows(18, 20)
+    H := GEO.H, W := GEO.W
+    fw := Max(4.0, RW * 0.0042)
+    fish := PickBoth(RqBand(-14, -2, fw), RqBand(H + 4, H + 18, fw), 5)
+    tl := []
+    loop W {
+        m := MedCol(A_Index - 1)
+        tl.Push((m[2] - m[1] >= 40 && m[2] >= 90) || (fish >= 0 && Abs(A_Index - 1 - fish) <= fw))
+    }
+    run := LongestRun(tl, Max(8, Round(W * 0.015)))
+    bw := run ? run[2] - run[1] + 1 : 0
+    bar := (bw >= W * 0.06 && bw <= W * 0.85)
+    if fish >= 0
+        LastLineFish := fish
+    return {bar: bar, bl: run ? run[1] : -1, bw: bw, fish: fish}
+}
+RqBand(ya, yb, fw) {
+    W := GEO.W, Gs := [], Rs := [], Bs := []
+    loop W {
+        x := A_Index - 1
+        RGB(PxR(x, ya + 2), &r1, &g1, &b1), RGB(PxR(x, (ya + yb) // 2), &r2, &g2, &b2), RGB(PxR(x, yb - 2), &r3, &g3, &b3)
+        Rs.Push(Med3(r1, r2, r3)), Gs.Push(Med3(g1, g2, g3)), Bs.Push(Med3(b1, b2, b3))
+    }
+    k := Max(3, Round(fw)), on := []
+    loop W {
+        x := A_Index
+        if (x - 1 < k || x - 1 >= W - k) {
+            on.Push(false)
+            continue
+        }
+        teal := (Gs[x] - Rs[x] >= 20 && Gs[x] >= 35 && Gs[x] >= Bs[x] - 5)
+        stands := (Gs[x] - Gs[x - k] >= 15 && Gs[x] - Gs[x + k] >= 15)
+        on.Push(teal && stands)
+    }
+    hits := []
+    for rr in Runs(on, 2)
+        if (rr[2] - rr[1] + 1 <= 2.5 * fw)
+            hits.Push((rr[1] + rr[2]) / 2)
+    return hits
+}
+
+; --- Tryhard Rod: a red bar (bright red with the fish inside, dark red outside) on a see-through
+; track; the fish is a dark-red stripe that shows best in the band just above the track.
+global TryLastFish := -1
+ReadTryhard() {
+    global TryLastFish
+    above := Max(18, Round(RH * 0.042))
+    GrabRows(above, 4)
+    H := GEO.H, W := GEO.W
+    bandA := -Round(RH * 0.028), bandB := -Round(RH * 0.016)
+    exp := RW * 100 / 1041, loW := RW * 0.04, hiW := RW * 0.2
+    ; bar: bright red run, else dark red run
+    br := [], dk := [], meds := []
+    loop W {
+        m := MedCol(A_Index - 1)
+        meds.Push(m)
+        br.Push(m[1] >= 115 && m[2] <= 50 && m[3] <= 50 && m[1] - m[2] >= 75)
+        dk.Push(m[1] >= 45 && m[1] <= 110 && m[2] <= 40 && m[3] <= 42 && m[1] - Max(m[2], m[3]) >= 28)
+    }
+    bl := -1, bw := 0
+    ; bright red (fish inside): nothing seen through the dark track gets this red
+    for rr in Runs(br, Max(4, Round(0.22 * exp))) {
+        w2 := rr[2] - rr[1] + 1
+        if (w2 >= loW && w2 <= hiW && w2 > bw)
+            bl := rr[1], bw := w2
+    }
+    ; dark red (fish outside): cut the strip at sharp edges and take a solid, even, dark-red
+    ; section of the right width (red scenery behind the track can touch the bar)
+    if !bw {
+        k := 3, steps := [], edges := []
+        loop W {
+            x := A_Index - 1
+            if (x < k || x >= W - k) {
+                steps.Push(0)
+                continue
+            }
+            a := meds[x + k + 1], c := meds[x - k + 1]
+            steps.Push(Abs(a[1] - c[1]) + Abs(a[2] - c[2]) + Abs(a[3] - c[3]))
+        }
+        loop W {
+            x := A_Index - 1, sv := steps[A_Index]
+            if (sv < 40)
+                continue
+            isMax := true
+            j := Max(0, x - k)
+            while j <= Min(W - 1, x + k) {
+                if steps[j + 1] > sv
+                    isMax := false
+                j++
+            }
+            if (isMax && (!edges.Length || x - edges[edges.Length] > k))
+                edges.Push(x)
+        }
+        bestScore := 1e9
+        for i, a in edges {
+            j := i + 1
+            while j <= edges.Length {
+                b := edges[j], wdt := b - a
+                j++
+                if (wdt > hiW)
+                    break
+                if (wdt < loW)
+                    continue
+                nd := 0, tot := 0, gap := 0, maxGap := 0, sr := 0, sr2 := 0, solid := 0
+                x := a + 3
+                while x <= b - 3 {
+                    d := dk[x + 1], tot++, nd += d
+                    gap := d ? 0 : gap + 1, maxGap := Max(maxGap, gap)
+                    rr0 := meds[x + 1][1], sr += rr0, sr2 += rr0 * rr0
+                    RGB(PxR(x, H // 4), &r1, &g1, &b1), RGB(PxR(x, (H * 3) // 4), &r3, &g3, &b3)
+                    solid += Abs(r1 - r3)
+                    x++
+                }
+                if (!tot || nd / tot < 0.9 || maxGap > 2)
+                    continue
+                even := Sqrt(Max(0, sr2 / tot - (sr / tot) ** 2)), solid := solid / tot
+                if (even <= 10 && solid <= 14 && even + solid < bestScore)
+                    bestScore := even + solid, bl := a + 1, bw := wdt - 1
+            }
+        }
+    }
+    ; last resort: the longest dark-red run of the right width
+    if !bw
+        for rr in Runs(dk, Max(4, Round(0.22 * exp))) {
+            w2 := rr[2] - rr[1] + 1
+            if (w2 >= loW && w2 <= hiW && w2 > bw)
+                bl := rr[1], bw := w2
+        }
+    ; fish: a narrow dark-red column in the band above the track, darker than both sides
+    sw := Max(3.0, RW * 11 / 1041), off := Max(4, Round(sw * 1.2))
+    like := [], lums := []
+    loop W {
+        x := A_Index - 1, n := 0, tot := 0, ls := 0
+        y := bandA
+        while y < bandB {
+            RGB(PxR(x, y), &r, &g, &b)
+            n += (r - Max(g, b) >= 18 && g <= 55 && r <= 105), tot++, ls += r + g + b
+            y++
+        }
+        like.Push(tot ? n / tot : 0), lums.Push(tot ? ls / tot : 0)
+    }
+    ok := []
+    loop W {
+        x := A_Index
+        if (x - 1 < off || x - 1 >= W - off) {
+            ok.Push(false)
+            continue
+        }
+        ok.Push(like[x] >= 0.5 && lums[x] <= lums[x - off] - 24 && lums[x] <= lums[x + off] - 24)
+    }
+    cands := []
+    for rr in Runs(ok, 2) {
+        w2 := rr[2] - rr[1] + 1
+        if (w2 >= Max(2, 0.3 * sw) && w2 <= 2.2 * sw) {
+            c := Round((rr[1] + rr[2]) / 2), m := meds[c + 1]
+            if (m[1] - Max(m[2], m[3]) >= 12 && m[2] <= 60)
+                cands.Push(c)
+        }
+    }
+    ; fallback: the marker inside the track (its dark-red stripe colour, narrow)
+    if !cands.Length {
+        mk := []
+        for m in meds
+            mk.Push(m[1] >= 55 && m[2] <= 22 && m[3] <= 26 && m[1] - Max(m[2], m[3]) >= 40 && m[1] < 115)
+        for rr in Runs(mk, 1) {
+            w2 := rr[2] - rr[1] + 1
+            inBar := (bw && rr[1] > bl + 3 && rr[2] < bl + bw - 3 && meds[rr[1] + 1][1] >= 100)
+            if (w2 >= 2 && w2 <= 2.2 * sw && !inBar)
+                cands.Push((rr[1] + rr[2]) / 2)
+        }
+    }
+    fish := -1
+    for c in cands
+        if (fish < 0 || (TryLastFish >= 0 && Abs(c - TryLastFish) < Abs(fish - TryLastFish)))
+            fish := c
+    if fish >= 0
+        TryLastFish := fish
+    return {bar: bw > 0, bl: bl, bw: bw, fish: fish}
+}
+
+; --- Bellona's Waraxe (DeepFish's BellonaScan): two minigames side by side, the left one steered
+; with the left mouse button and the right one with the right button.
+BellonaScan() {
+    GrabRod()
+    H := GEO.H, W := GEO.W, stp := 4
+    ncol := W // stp
+    if (ncol < 8 || H < 12)
+        return {state: 0, sides: [0, 0]}
+    col := []
+    x := 0
+    while x < ncol {
+        s := 0, n := 0
+        y := 5
+        while y < H - 5 {
+            c := Strip.Px(x * stp, y)
+            s += (((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255)) // 3, n++
+            y += 4
+        }
+        col.Push(n ? s // n : 0)
+        x++
+    }
+    halfc := ncol // 2, gapmax := Max(4, Round(ncol * 0.035)), minw := Round(halfc * 0.15), maxw := Round(halfc * 0.85)
+    seen := false, sides := [0, 0]
+    for sd in [0, 1] {
+        lo := sd ? halfc : 0, hi := sd ? ncol : halfc
+        seg := []
+        i := lo
+        while i < hi
+            seg.Push(col[i + 1]), i++
+        srt := seg.Clone()
+        s := ""
+        for v in srt
+            s .= Format("{:03}", v) "`n"
+        parts := StrSplit(Sort(RTrim(s, "`n")), "`n")
+        bg := parts[Max(1, Round(parts.Length * 0.20))] + 0, pk := parts[Max(1, Round(parts.Length * 0.98))] + 0
+        thr := Max(bg + (pk - bg) * 0.40, bg + 25)
+        on := []
+        for v in seg
+            on.Push(v >= thr)
+        run := LongestRun(on, gapmax)
+        if !run
+            continue
+        bs := run[1] + lo, be := run[2] + lo, barw := be - bs + 1
+        sum := 0
+        i := bs
+        while i <= be
+            sum += col[i + 1], i++
+        bestIn := sum / barw, sc := bestIn - bg
+        if (barw >= minw && barw <= maxw && sc >= 28)
+            seen := true
+        if !(barw >= minw && barw <= maxw && sc >= 120)
+            continue
+        fhi := bestIn * 0.62, flo := bg + Max(20, (pk - bg) * 0.15), wcap := Max(2, Round(halfc * 0.10))
+        fbest := 99999, fsel := -1, cs := -1
+        i := Max(lo, bs - 3)
+        s1 := Min(hi - 1, be + 3)
+        while i <= s1 + 1 {
+            isf := (i <= s1 && col[i + 1] >= flo && col[i + 1] < fhi)
+            if isf {
+                if cs < 0
+                    cs := i
+            } else if cs >= 0 {
+                ce := i - 1
+                if (ce - cs <= wcap && cs > lo && ce < hi - 1 && col[cs] >= fhi && col[ce + 2] >= fhi) {
+                    m := 0
+                    j := cs
+                    while j <= ce
+                        m += col[j + 1], j++
+                    m /= (ce - cs + 1)
+                    if m < fbest
+                        fbest := m, fsel := (cs + ce) * stp // 2
+                }
+                cs := -1
+            }
+            i++
+        }
+        sides[sd + 1] := [bs * stp, be * stp, fsel]
+    }
+    st := (sides[1] || sides[2]) ? 2 : (seen ? 1 : 0)
+    return {state: st, sides: sides}
+}
+
+; one side of Bellona: steer bar [a, b] towards the fish with the given mouse button
+class BelSide {
+    __New(btn) {
+        this.btn := btn, this.down := false, this.changed := 0
+        this.pt := 0, this.pf := 0, this.pb := 0, this.vf := 0, this.vb := 0, this.side := 0, this.bias := 0
+        this.acc := 0, this.dt0 := 0
+    }
+    Set(want) {
+        if (want = this.down || A_TickCount - this.changed < Max(0, Num("MinClickMs")))
+            return
+        Send "{" this.btn (want ? " down}" : " up}")
+        this.down := want, this.changed := A_TickCount
+    }
+    Up() {
+        Send "{" this.btn " up}"
+        this.down := false
+    }
+    Drive(a, b, fish) {
+        barX := (a + b) / 2
+        if fish < 0 {
+            if this.side != 0
+                this.Set(this.side > 0)
+            return
+        }
+        rs := 2560 / Max(1, RW)
+        this.side := fish > barX ? 1 : -1
+        t := A_TickCount / 1000, dt := 0
+        if this.pt {
+            dt := t - this.pt
+            if (dt > 0.0005 && dt < 0.5)
+                this.vf := this.vf * 0.4 + ((fish - this.pf) / dt) * 0.6, this.vb := this.vb * 0.4 + ((barX - this.pb) / dt) * 0.6
+        }
+        this.pt := t, this.pf := fish, this.pb := barX
+        e := barX - fish, rel := this.vb - this.vf
+        if (Abs(e) <= 36 / rs && Abs(rel) <= 120 / rs) {
+            kp := 0.0122 * rs, kd := 0.00488 * rs
+            if (dt > 0 && dt < 0.1)
+                this.bias := Min(0.2, Max(-0.2, this.bias - 0.25 * kp * e * dt))
+            duty := Min(1.0, Max(0.0, 0.463 + this.bias - kp * e - kd * rel))
+            ddt := this.dt0 ? Min(0.05, t - this.dt0) : 0
+            this.dt0 := t
+            this.acc := Min(0.05, Max(-0.05, this.acc + (duty - (this.down ? 1 : 0)) * ddt))
+            want := this.down ? (this.acc > 0) : (this.acc >= 0)
+        } else
+            want := (e + rel * 0.5) < 0
+        this.Set(want)
+    }
+}
+
+FightBellona() {
+    global Catches
+    Status("Reeling (Bellona)")
+    L := BelSide("LButton"), Rt := BelSide("RButton")
+    lost := 0, weak := 0
+    loop {
+        Check()
+        r := BellonaScan()
+        weak := (r.state = 2) ? 0 : weak + 1
+        if (r.state = 0) {
+            lost++
+            if lost = 1
+                L.Up(), Rt.Up()
+            if lost >= 8 {
+                L.Up(), Rt.Up()
+                Catches++
+                try CatchText.Value := "Catches: " Catches
+                Log("Fight over.")
+                Wait(Num("RestartDelay"))
+                return
+            }
+            continue
+        }
+        lost := 0
+        if weak >= 150 {
+            L.Up(), Rt.Up()
+            Log("Bellona: lost the bars - casting again.")
+            return
+        }
+        if r.sides[1]
+            L.Drive(r.sides[1][1], r.sides[1][2], r.sides[1][3])
+        if r.sides[2]
+            Rt.Drive(r.sides[2][1], r.sides[2][2], r.sides[2][3])
+    }
+}
+
 ;------------------------------------------------------------------------------------------ rod picker
 SetRodColours(name) {
     preset := ROD_PRESETS.Has(name) ? ROD_PRESETS[name] : ROD_STANDARD
@@ -762,7 +1399,7 @@ RunMacro() {
         loop {
             CastRod()
             if Shake()
-                Fight()
+                (CFG["SpecialRod"] = "Bellona's Waraxe") ? FightBellona() : Fight()
         }
     } catch Error as e {
         if (e.Message != "stopped")
@@ -1015,6 +1652,12 @@ if (A_Args.Length >= 3 && A_Args[1] = "--selftest") {
     t := A_TickCount
     loop 5
         r := ReadAny()
+    if (CFG["SpecialRod"] = "Bellona's Waraxe") {
+        b := BellonaScan()
+        FileAppend Format("state={} left={} right={}`n", b.state
+            , b.sides[1] ? b.sides[1][1] "-" b.sides[1][2] " fish " b.sides[1][3] : "none"
+            , b.sides[2] ? b.sides[2][1] "-" b.sides[2][2] " fish " b.sides[2][3] : "none"), "*"
+    }
     FileAppend Format("bar={} bl={} bw={} fish={} strip L={} T={} W={} H={} ms/read={}`n", r.bar, r.bl, r.bw
         , r.fish, GEO.L, GEO.T, GEO.W, GEO.H, (A_TickCount - t) / 5), "*"
     ExitApp
